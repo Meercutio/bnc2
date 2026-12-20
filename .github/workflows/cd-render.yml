@@ -1,11 +1,18 @@
 name: CD (Render)
 
 on:
-  push:
-    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Для публикации на Render введите deploy
+        required: true
+        type: string
+
+permissions: {}
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' && inputs.confirm == 'deploy'
     runs-on: ubuntu-latest
 
     steps:
@@ -17,4 +24,4 @@ jobs:
             echo "RENDER_DEPLOY_HOOK_URL is not set"
             exit 1
           fi
-          curl -fsSL -X POST "$HOOK"
+          curl -fsS --output /dev/null -X POST "$HOOK"
