@@ -97,6 +97,10 @@ test:
 test-race:
 	$(GO) test ./... -race -count=1
 
+.PHONY: test-client
+test-client:
+	node --test tests/client-security.test.cjs
+
 # Интеграционные тесты: стартуем сервисы, ждём Redis и гоняем тесты с build tag "integration"
 .PHONY: test-integration
 test-integration: services-up

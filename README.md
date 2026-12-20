@@ -63,3 +63,9 @@ All rules and results are enforced **server-side**.
 
 ## 📁 Project Structure
 
+
+## Безопасность и локальные проверки
+
+Проверено 2026-10-23: Go 1.26.10 в go.mod, Docker и CI; goose CLI 3.26.0 согласован с модулем. Политика пароля остаётся 1–72 байта по решению пользователя. POST требует `X-Requested-With: XMLHttpRequest`; JSON авторизации — `application/json`. Лимиты авторизации, доверенные прокси (`TRUSTED_PROXY_CIDRS`), ответы 403/415/429 и пример CLI описаны в [api/security.md](api/security.md).
+
+Проверки: `make test`, `make test-race`, `make test-client` (Node.js 22+), `go vet ./...`, `go build ./cmd/server`. CI также запускает govulncheck v1.9.0. Redis integration использует FlushDB и требует отдельного подтверждения; не запускать на рабочих данных. Порты Compose PostgreSQL/Redis привязаны к loopback. Изменения этой задачи не развёрнуты на production.

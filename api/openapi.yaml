@@ -2,6 +2,7 @@ openapi: 3.0.3
 info:
   title: Bulls & Cows API
   version: "0.1.0"
+  description: "Частичный OpenAPI; общий контракт защиты описан в api/security.md (2026-10-23)."
 
 servers:
   - url: /
@@ -12,6 +13,30 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: bc_session
+
+  parameters:
+    BrowserMutation:
+      in: header
+      name: X-Requested-With
+      required: true
+      schema: { type: string, enum: [XMLHttpRequest] }
+      description: "Обязателен для изменяющих запросов, включая CLI без Origin."
+
+  responses:
+    CSRFRejected:
+      description: "403 csrf_rejected — нет обязательного заголовка или запрещён Origin/Fetch Metadata"
+    UnsupportedMediaType:
+      description: "Требуется Content-Type application/json; charset допустим"
+    RateLimited:
+      description: "Исчерпана квота IP/email либо заняты четыре операции bcrypt"
+      headers:
+        Retry-After:
+          schema: { type: integer }
+          description: "60 секунд для квоты, 1 секунда для занятости bcrypt"
 
   schemas:
     ErrorResponse:
@@ -25,7 +50,10 @@ components:
       required: [email, password, displayName]
       properties:
         email: { type: string }
-        password: { type: string, minLength: 8 }
+        password:
+          type: string
+          minLength: 1
+          description: "1–72 байта; однобуквенный пароль сохранён по решению пользователя (SEC-04)."
         displayName: { type: string }
 
     LoginRequest:
@@ -62,6 +90,8 @@ components:
 paths:
   /api/auth/register:
     post:
+      parameters:
+        - $ref: "#/components/parameters/BrowserMutation"
       summary: Register a new user
       requestBody:
         required: true
@@ -69,6 +99,9 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/RegisterRequest" }
       responses:
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "201":
           description: Created
         "409":
@@ -79,13 +112,18 @@ paths:
 
   /api/auth/login:
     post:
-      summary: Login and get JWT access token
+      parameters:
+        - $ref: "#/components/parameters/BrowserMutation"
+      summary: Login, get JWT access token and set bc_session cookie
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/LoginRequest" }
       responses:
+        "403": { $ref: "#/components/responses/CSRFRejected" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: OK
           content:
@@ -102,6 +140,7 @@ paths:
       summary: Get current user profile
       security:
         - bearerAuth: []
+        - cookieAuth: []
       responses:
         "200":
           description: OK
@@ -116,6 +155,8 @@ paths:
 
   /api/match:
     post:
+      parameters:
+        - $ref: "#/components/parameters/BrowserMutation"
       summary: Create new match (matchId)
       description: |
         Creates a new matchId. Then players connect via WebSocket.
@@ -131,8 +172,19 @@ paths:
           - submit_guess {guess:"0000"}
           - rematch_request {}
       responses:
+        "403": { $ref: "#/components/responses/CSRFRejected" }
         "200":
           description: OK
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CreateMatchResponse" }
+
+  /api/auth/logout:
+    post:
+      parameters:
+        - $ref: "#/components/parameters/BrowserMutation"
+      summary: Clear bc_session cookie
+      responses:
+        "200":
+          description: "Logged out, returns {ok: true}"
+        "403": { $ref: "#/components/responses/CSRFRejected" }

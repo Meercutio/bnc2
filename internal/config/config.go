@@ -3,9 +3,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"time"
+
+	"example.com/bc-mvp/internal/auth"
 )
 
 // Config describes all runtime settings for the server.
@@ -15,7 +18,8 @@ import (
 //   - validate
 //   - pass further via DI (no global variables)
 type Config struct {
-	Env string // dev|stage|prod
+	Env            string // dev|stage|prod
+	TrustedProxies []netip.Prefix
 
 	Log struct {
 		Format string // text|json
@@ -56,6 +60,15 @@ func LoadFromEnv() (Config, error) {
 	var c Config
 
 	c.Env = envString("APP_ENV", "dev")
+	proxyCIDRs, present := os.LookupEnv("TRUSTED_PROXY_CIDRS")
+	if !present {
+		proxyCIDRs = auth.DefaultTrustedProxyCIDRs
+	}
+	var proxyErr error
+	c.TrustedProxies, proxyErr = auth.ParseTrustedProxyCIDRs(proxyCIDRs)
+	if proxyErr != nil {
+		return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", proxyErr)
+	}
 	c.Log.Format = envString("LOG_FORMAT", "text")
 
 	port := envString("PORT", "8080")
