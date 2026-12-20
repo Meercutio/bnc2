@@ -1,12 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/bc-mvp/internal/auth"
@@ -15,11 +19,20 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+type UserRepository interface {
+	CreateWithStats(context.Context, store.User, int) error
+	GetByEmail(context.Context, string) (store.User, error)
+	GetByID(context.Context, string) (store.User, error)
+}
+
 type AuthHandler struct {
-	Users    *store.UserStore
-	Stats    *store.StatsStore
-	Auth     *auth.Service
-	TokenTTL time.Duration
+	Users          UserRepository
+	Stats          *store.StatsStore
+	Auth           *auth.Service
+	TokenTTL       time.Duration
+	TrustedProxies []netip.Prefix
+	securityOnce   sync.Once
+	security       *authSecurity
 }
 
 type RegisterRequest struct {
@@ -43,6 +56,10 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guard := h.protection()
+	if !guard.allowIP(w, r, "register") {
+		return
+	}
 	var req RegisterRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		return
@@ -54,12 +71,15 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "email, password and displayName are required")
 		return
 	}
+	if !guard.allowAccount(w, "register", req.Email) {
+		return
+	}
 	if _, err := mail.ParseAddress(req.Email); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid email")
 		return
 	}
 	if len(req.Password) < 1 || len(req.Password) > 72 {
-		writeError(w, http.StatusBadRequest, "bad_request", "password must be 8-72 chars")
+		writeError(w, http.StatusBadRequest, "bad_request", "password must be 1-72 bytes")
 		return
 	}
 	if len(req.DisplayName) > 40 {
@@ -67,6 +87,11 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	release, allowed := guard.acquireHash(w)
+	if !allowed {
+		return
+	}
+	defer release()
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "failed to hash password")
@@ -100,6 +125,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	guard := h.protection()
+	if !guard.allowIP(w, r, "login") {
+		return
+	}
 	var req LoginRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		return
@@ -110,7 +139,15 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "email and password are required")
 		return
 	}
+	if !guard.allowAccount(w, "login", req.Email) {
+		return
+	}
 
+	release, allowed := guard.acquireHash(w)
+	if !allowed {
+		return
+	}
+	defer release()
 	u, err := h.Users.GetByEmail(r.Context(), req.Email)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid email or password")
@@ -177,6 +214,11 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "application/json required")
+		return errors.New("unsupported media type")
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
