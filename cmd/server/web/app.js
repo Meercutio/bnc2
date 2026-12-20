@@ -458,6 +458,9 @@
     // ---------------- API
     async function api(path, opts={}) {
         const headers = { ...(opts.headers || {}) };
+        if (!["GET", "HEAD", "OPTIONS"].includes((opts.method || "GET").toUpperCase())) {
+            headers["X-Requested-With"] = "XMLHttpRequest";
+        }
         if (opts.body !== undefined && !headers["Content-Type"]) {
             headers["Content-Type"] = "application/json";
         }
@@ -661,6 +664,7 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
+                "X-Requested-With": "XMLHttpRequest",
             },
             signal,
             credentials: "same-origin",

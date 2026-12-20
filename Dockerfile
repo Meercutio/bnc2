@@ -1,5 +1,5 @@
 # build stage
-FROM golang:1.24-alpine AS build
+FROM golang:1.26.10-alpine AS build
 WORKDIR /src
 
 # важно для go install в alpine
@@ -8,7 +8,7 @@ RUN apk add --no-cache git ca-certificates
 # (по желанию) чтобы всегда работало через модульный прокси
 ENV GOPROXY=https://proxy.golang.org,direct
 
-RUN go env && go install -x github.com/pressly/goose/v3/cmd/goose@v3.21.1
+RUN go env && go install -x github.com/pressly/goose/v3/cmd/goose@v3.26.0
 ENV PATH="/go/bin:${PATH}"
 
 COPY go.mod go.sum ./

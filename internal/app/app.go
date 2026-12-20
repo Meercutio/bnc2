@@ -71,10 +71,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, opts Options)
 	stats := store.NewStatsStore(dbpool)
 
 	authH := &httpapi.AuthHandler{
-		Users:    users,
-		Stats:    stats,
-		Auth:     authSvc,
-		TokenTTL: cfg.Auth.TokenTTL,
+		Users:          users,
+		Stats:          stats,
+		Auth:           authSvc,
+		TokenTTL:       cfg.Auth.TokenTTL,
+		TrustedProxies: cfg.TrustedProxies,
 	}
 	ratingH := &httpapi.RatingHandler{Stats: stats}
 	mm := &game.Matchmaker{}
@@ -110,7 +111,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, opts Options)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTP.Addr,
-		Handler:           httpapi.SecurityHeaders(mux),
+		Handler:           httpapi.SecurityHeaders(httpapi.BrowserMutations(mux, cfg.TrustedProxies)),
 		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		WriteTimeout:      cfg.HTTP.WriteTimeout,
